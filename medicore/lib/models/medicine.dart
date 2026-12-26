@@ -1,55 +1,109 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
-class Medicine {
-  final String name;
-  final String detail;
-  final double price;
-  final bool requiresRx;
-  final IconData icon;
-
-  const Medicine({
-    required this.name,
-    required this.detail,
-    required this.price,
-    this.requiresRx = false,
-    this.icon = Icons.medication_rounded,
-  });
+/// Packaging visual styles rendered by [MedicineArtwork].
+enum MedicineVisualType {
+  tabletBox,
+  capsuleBlister,
+  vitaminBottle,
+  inhaler,
+  syrupBottle,
+  creamTube,
+  firstAidKit,
+  testStrips,
+  antisepticBottle,
 }
 
+/// Price and inventory offer for a medicine at a specific pharmacy.
 class PharmacyOffer {
-  final String name;
-  final double distanceKm;
-  final int etaMin;
-  final double rating;
-  final double price;
-  final bool open247;
-
   const PharmacyOffer({
-    required this.name,
-    required this.distanceKm,
-    required this.etaMin,
-    required this.rating,
+    required this.pharmacyId,
     required this.price,
-    this.open247 = false,
+    required this.mrp,
+    required this.inStock,
+    required this.stockCount,
+    required this.deliveryMinutes,
   });
+
+  final String pharmacyId;
+  final double price;
+  final double mrp;
+  final bool inStock;
+  final int stockCount;
+  final int deliveryMinutes;
+
+  int get discountPercent {
+    if (mrp <= price || mrp <= 0) return 0;
+    return (((mrp - price) / mrp) * 100).round();
+  }
 }
 
-// Fake data for now. Later this comes from your Django API.
-const mockMedicines = [
-  Medicine(name: 'Paracetamol', detail: '500 mg · 15 tablets', price: 35),
-  Medicine(name: 'Amoxicillin', detail: '500 mg · Rx Required', price: 115,
-      requiresRx: true, icon: Icons.vaccines_rounded),
-  Medicine(name: 'Vitamin D3', detail: '2000 IU · 60 softgels', price: 340,
-      icon: Icons.science_rounded),
-  Medicine(name: 'Albuterol HFA', detail: '90 mcg · Rx Required', price: 245,
-      requiresRx: true, icon: Icons.air_rounded),
-];
+/// Customer-facing medicine catalog model.
+class Medicine {
+  const Medicine({
+    required this.id,
+    required this.name,
+    required this.brand,
+    required this.manufacturer,
+    required this.genericName,
+    required this.strength,
+    required this.packSize,
+    required this.categoryId,
+    required this.description,
+    required this.typicalDosage,
+    required this.activeIngredient,
+    required this.prescriptionRequired,
+    required this.rating,
+    required this.reviewCount,
+    required this.popularityScore,
+    required this.isPopular,
+    required this.isFeatured,
+    required this.visualType,
+    required this.accentColor,
+    required this.secondaryAccentColor,
+    required this.offers,
+  });
 
-const mockOffers = [
-  PharmacyOffer(name: 'CarePlus Pharmacy', distanceKm: 0.8, etaMin: 15,
-      rating: 4.9, price: 115, open247: true),
-  PharmacyOffer(name: 'MediLife Chemist', distanceKm: 1.4, etaMin: 20,
-      rating: 4.8, price: 124),
-  PharmacyOffer(name: 'Health Care Medicals', distanceKm: 3.0, etaMin: 30,
-      rating: 4.5, price: 128),
-];
+  final String id;
+  final String name;
+  final String brand;
+  final String manufacturer;
+  final String genericName;
+  final String strength;
+  final String packSize;
+  final String categoryId;
+  final String description;
+  final String typicalDosage;
+  final String activeIngredient;
+  final bool prescriptionRequired;
+  final double rating;
+  final int reviewCount;
+  final int popularityScore;
+  final bool isPopular;
+  final bool isFeatured;
+  final MedicineVisualType visualType;
+  final Color accentColor;
+  final Color secondaryAccentColor;
+  final List<PharmacyOffer> offers;
+
+  List<PharmacyOffer> get inStockOffers =>
+      offers.where((o) => o.inStock).toList();
+
+  PharmacyOffer get bestOffer {
+    final active = inStockOffers;
+    final pool = active.isNotEmpty ? active : offers;
+    final sorted = List<PharmacyOffer>.from(pool)
+      ..sort((a, b) => a.price.compareTo(b.price));
+    return sorted.first;
+  }
+
+  PharmacyOffer? offerForPharmacy(String pharmacyId) {
+    for (final offer in offers) {
+      if (offer.pharmacyId == pharmacyId) return offer;
+    }
+    return null;
+  }
+
+  double get lowestPrice => bestOffer.price;
+  int get availablePharmacyCount => inStockOffers.length;
+  bool get hasAnyStock => inStockOffers.isNotEmpty;
+}

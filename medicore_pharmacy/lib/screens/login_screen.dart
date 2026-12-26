@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/app_colors.dart';
+import '../services/auth_service.dart';
 import 'pharmacy_shell.dart';
+import 'register_pharmacy_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -18,7 +20,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _login() async {
     if (_email.text.trim().isEmpty || _password.text.isEmpty) {
-      setState(() => _error = 'Enter your email/phone and password.');
+      setState(() => _error = 'Enter your email and password.');
       return;
     }
     setState(() {
@@ -26,15 +28,25 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
 
-    // TODO: POST /api/auth/login/ and check role == PHARMACY
-    // and approval_status == APPROVED (admin must approve first)
-    await Future.delayed(const Duration(seconds: 1));
-
-    if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const PharmacyShell()),
-    );
+    try {
+      await AuthService.instance.signInPharmacy(
+        email: _email.text,
+        password: _password.text,
+      );
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const PharmacyShell()),
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'Sign in failed. Please try again.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -56,13 +68,17 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 40),
               Center(
                 child: Container(
-                  padding: const EdgeInsets.all(16),
+                  width: 72,
+                  height: 72,
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: AppColors.secondary,
                     borderRadius: BorderRadius.circular(18),
                   ),
-                  child: const Icon(Icons.storefront_rounded,
-                      color: AppColors.primary, size: 34),
+                  child: Image.asset(
+                    'assets/images/medi_core_logo.png',
+                    fit: BoxFit.contain,
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
@@ -118,7 +134,13 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 12),
               OutlinedButton(
-                onPressed: () {},   // pharmacy registration + license upload: later
+                onPressed: _loading
+                    ? null
+                    : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const RegisterPharmacyScreen()),
+                        ),
                 style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(50)),
                 child: const Text('Register your pharmacy'),

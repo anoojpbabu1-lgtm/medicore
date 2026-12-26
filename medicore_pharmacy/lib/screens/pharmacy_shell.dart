@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/app_colors.dart';
+import '../services/auth_service.dart';
 import '../widgets/status_chip.dart';
 import 'inventory_page.dart';
 import 'login_screen.dart';
@@ -26,7 +27,23 @@ class _PharmacyShellState extends State<PharmacyShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_titles[_tab])),
+      appBar: AppBar(
+        title: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                'assets/images/medi_core_logo.png',
+                width: 28,
+                height: 28,
+                fit: BoxFit.contain,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(_titles[_tab]),
+          ],
+        ),
+      ),
       // IndexedStack keeps every tab alive, so your changes
       // are not lost when you switch tabs
       body: IndexedStack(index: _tab, children: _pages),
@@ -64,7 +81,19 @@ class ProfilePage extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.storefront, size: 40, color: AppColors.primary),
+                Container(
+                  width: 48,
+                  height: 48,
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Image.asset(
+                    'assets/images/medi_core_logo.png',
+                    fit: BoxFit.contain,
+                  ),
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -86,7 +115,9 @@ class ProfilePage extends StatelessWidget {
           ),
           const Spacer(),
           OutlinedButton.icon(
-            onPressed: () {
+            onPressed: () async {
+              await AuthService.instance.signOut();
+              if (!context.mounted) return;
               // remove all screens and go back to login
               Navigator.pushAndRemoveUntil(
                 context,

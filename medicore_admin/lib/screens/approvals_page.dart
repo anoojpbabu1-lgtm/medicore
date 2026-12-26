@@ -1,7 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../core/app_colors.dart';
-import '../data/admin_store.dart';
-import '../models/admin_models.dart';
 import '../widgets/status_chip.dart';
 
 class ApprovalsPage extends StatelessWidget {
@@ -25,8 +24,8 @@ class ApprovalsPage extends StatelessWidget {
           const Expanded(
             child: TabBarView(
               children: [
-                _ApprovalList(pharmacies: true),
-                _ApprovalList(pharmacies: false),
+                _ApprovalList(role: 'pharmacy'),
+                _ApprovalList(role: 'delivery'),
               ],
             ),
           ),
@@ -37,27 +36,43 @@ class ApprovalsPage extends StatelessWidget {
 }
 
 class _ApprovalList extends StatelessWidget {
-  final bool pharmacies;
-  const _ApprovalList({required this.pharmacies});
+  final String role;
+  const _ApprovalList({required this.role});
 
   @override
   Widget build(BuildContext context) {
-    final store = AdminStore.instance;
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .where('role', isEqualTo: role)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Could not load approvals: ${snapshot.error}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.error),
+              ),
+            ),
+          );
+        }
 
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final items =
-            store.approvals.where((a) => a.isPharmacy == pharmacies).toList();
-
-        if (items.isEmpty) {
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) {
           return const Center(child: Text('Nothing to review'));
         }
+
         return ListView.separated(
           padding: const EdgeInsets.all(16),
-          itemCount: items.length,
+          itemCount: docs.length,
           separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (context, i) => _ApprovalCard(items[i]),
+          itemBuilder: (context, i) => _ApprovalCard(doc: docs[i]),
         );
       },
     );
@@ -65,34 +80,59 @@ class _ApprovalList extends StatelessWidget {
 }
 
 class _ApprovalCard extends StatelessWidget {
-  final ApprovalRequest request;
-  const _ApprovalCard(this.request);
+  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  const _ApprovalCard({required this.doc});
 
-  void _decide(BuildContext context, ApprovalStatus status) {
-    AdminStore.instance.setApproval(request, status);
-    final word = status == ApprovalStatus.approved ? 'Approved' : 'Rejected';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$word ${request.name}')),
-    );
+  Future<void> _decide(BuildContext context, String status) async {
+    final name = (doc.data()['name'] as String?) ?? 'Partner';
+    try {
+      await doc.reference.update({'approvalStatus': status});
+      if (!context.mounted) return;
+      final word = status == 'approved' ? 'Approved' : 'Rejected';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$word $name')),
+      );
+    } on FirebaseException catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Could not update status')),
+      );
+    }
   }
 
-  Widget _statusChip() {
-    switch (request.status) {
-      case ApprovalStatus.pending:
-        return StatusChip.warning('Pending');
-      case ApprovalStatus.approved:
+  Widget _statusChip(String status) {
+    switch (status) {
+      case 'approved':
         return StatusChip.success('Approved');
-      case ApprovalStatus.rejected:
+      case 'rejected':
         return const StatusChip(
           label: 'Rejected',
           color: AppColors.error,
           background: Color(0xFFFDECEC),
         );
+      default:
+        return StatusChip.warning('Pending');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final data = doc.data();
+    final name = (data['name'] as String?) ?? 'Unnamed Partner';
+    final email = (data['email'] as String?) ?? '';
+    final phone = (data['phone'] as String?) ?? '';
+    final licence = (data['licenceNumber'] as String?) ?? '';
+    final address = (data['address'] as String?) ?? '';
+    final status = (data['approvalStatus'] as String?) ?? 'pending';
+
+    final detailParts = [
+      if (licence.isNotEmpty) 'Licence $licence',
+      if (address.isNotEmpty) address,
+      if (phone.isNotEmpty) phone,
+    ];
+    final detail =
+        detailParts.isNotEmpty ? detailParts.join(' · ') : email;
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -106,58 +146,49 @@ class _ApprovalCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Text(request.name,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 15)),
+                child: Text(
+                  name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
               ),
-              _statusChip(),
+              _statusChip(status),
             ],
           ),
           const SizedBox(height: 4),
-          Text(request.detail,
-              style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const Icon(Icons.description_outlined,
-                  size: 18, color: AppColors.primary),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(request.documents,
-                    style: const TextStyle(fontSize: 12)),
-              ),
-              TextButton(
-                onPressed: () {
-                  // Later: open the uploaded file from Cloudinary / S3
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Document viewer: connect storage later')),
-                  );
-                },
-                child: const Text('View'),
-              ),
-            ],
+          Text(
+            detail,
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
           ),
-          if (request.status == ApprovalStatus.pending) ...[
-            const SizedBox(height: 8),
+          if (email.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              email,
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+            ),
+          ],
+          if (status == 'pending') ...[
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () =>
-                        _decide(context, ApprovalStatus.rejected),
+                    onPressed: () => _decide(context, 'rejected'),
                     style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(44)),
+                      minimumSize: const Size.fromHeight(44),
+                    ),
                     child: const Text('Reject'),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: () =>
-                        _decide(context, ApprovalStatus.approved),
+                    onPressed: () => _decide(context, 'approved'),
                     style: ElevatedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(44)),
+                      minimumSize: const Size.fromHeight(44),
+                    ),
                     child: const Text('Approve'),
                   ),
                 ),
