@@ -54,7 +54,10 @@ class _OverviewPageState extends State<OverviewPage> {
             .where((d) => (d.data()['role'] as String?) == 'pharmacy')
             .toList();
         final riders = docs
-            .where((d) => (d.data()['role'] as String?) == 'delivery')
+            .where((d) {
+              final r = d.data()['role'] as String?;
+              return r == 'delivery_partner' || r == 'delivery';
+            })
             .toList();
         final pendingPharmacies = pharmacies
             .where((d) =>
@@ -188,7 +191,8 @@ class _OverviewPageState extends State<OverviewPage> {
                       AdminStatCard(
                         label: 'Delivery Partners',
                         value: '${riders.length}',
-                        delta: '$pendingRiders pending KYC',
+                        delta:
+                            '${riders.where((d) => d.data()['isOnline'] == true).length} online · $pendingRiders pending KYC',
                         positiveDelta: pendingRiders == 0,
                         icon: Icons.delivery_dining_outlined,
                         onTap: () => widget.onNavigateTab(4),

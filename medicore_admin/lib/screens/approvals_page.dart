@@ -24,8 +24,8 @@ class ApprovalsPage extends StatelessWidget {
           const Expanded(
             child: TabBarView(
               children: [
-                _ApprovalList(role: 'pharmacy'),
-                _ApprovalList(role: 'delivery'),
+                _ApprovalList(roles: ['pharmacy']),
+                _ApprovalList(roles: ['delivery_partner', 'delivery']),
               ],
             ),
           ),
@@ -36,15 +36,15 @@ class ApprovalsPage extends StatelessWidget {
 }
 
 class _ApprovalList extends StatelessWidget {
-  final String role;
-  const _ApprovalList({required this.role});
+  final List<String> roles;
+  const _ApprovalList({required this.roles});
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('users')
-          .where('role', isEqualTo: role)
+          .where('role', whereIn: roles)
           .snapshots(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {

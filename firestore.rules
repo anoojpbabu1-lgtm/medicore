@@ -1,0 +1,116 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function userRole() {
+      return userDoc().role;
+    }
+
+    function isApproved() {
+      return userDoc().approvalStatus == 'approved' && userDoc().blocked != true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'admin' && userDoc().blocked != true;
+    }
+
+    function isPharmacy() {
+      return isSignedIn() && userRole() == 'pharmacy' && isApproved();
+    }
+
+    function isDeliveryPartner() {
+      return isSignedIn() &&
+        (userRole() == 'delivery_partner' || userRole() == 'delivery') &&
+        isApproved();
+    }
+
+    function isCustomer() {
+      return isSignedIn() && userRole() == 'customer' && userDoc().blocked != true;
+    }
+
+    // Users collection: profiles & role approvals
+    match /users/{uid} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == uid ||
+        isAdmin() ||
+        (isPharmacy() && (resource.data.role == 'delivery_partner' || resource.data.role == 'delivery')) ||
+        (isCustomer() && resource.data.role == 'pharmacy' && resource.data.approvalStatus == 'approved')
+      );
+      allow create: if isSignedIn() && request.auth.uid == uid;
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'approvalStatus', 'blocked'])
+      );
+      allow delete: if isAdmin();
+
+      // Pharmacy medicine inventory subcollection
+      match /inventory/{itemId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin() || (isPharmacy() && request.auth.uid == uid);
+      }
+    }
+
+    // Orders collection: shared across Customer, Pharmacy, Delivery Partner, Admin
+    match /orders/{orderId} {
+      allow read: if isAdmin() ||
+        (isCustomer() && resource.data.customerUid == request.auth.uid) ||
+        isPharmacy() ||
+        (isDeliveryPartner() && (
+          resource.data.deliveryPartnerUid == request.auth.uid ||
+          resource.data.status == 'Ready for Pickup'
+        ));
+      allow create: if isCustomer() && request.resource.data.customerUid == request.auth.uid;
+      allow update: if isAdmin() || isPharmacy() || isDeliveryPartner() || (
+        isCustomer() && resource.data.customerUid == request.auth.uid
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Prescriptions verification records
+    match /prescriptions/{rxId} {
+      allow read: if isAdmin() || isPharmacy() ||
+        (isCustomer() && resource.data.customerUid == request.auth.uid);
+      allow create: if isCustomer() || isPharmacy();
+      allow update: if isAdmin() || isPharmacy();
+      allow delete: if isAdmin();
+    }
+
+    // Pharmacy <-> Delivery Partner live order chat
+    match /order_chats/{orderId}/messages/{msgId} {
+      allow read, create: if isAdmin() || isPharmacy() || isDeliveryPartner();
+    }
+
+    // Delivery partner payout transactions
+    match /payout_transactions/{txnId} {
+      allow read: if isAdmin() ||
+        (isDeliveryPartner() && resource.data.partnerUid == request.auth.uid);
+      allow create: if isAdmin() ||
+        (isDeliveryPartner() && request.resource.data.partnerUid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // Support tickets
+    match /support_tickets/{ticketId} {
+      allow read: if isAdmin() ||
+        (isSignedIn() && resource.data.partnerUid == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.partnerUid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // Notifications
+    match /notifications/{notifId} {
+      allow read, update: if isAdmin() ||
+        (isSignedIn() && resource.data.recipientUid == request.auth.uid);
+      allow create: if isSignedIn();
+      allow delete: if isAdmin();
+    }
+  }
+}

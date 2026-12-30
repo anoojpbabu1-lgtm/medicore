@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../core/app_colors.dart';
 import '../models/pharmacy_models.dart';
+import '../modules/pharmacy/services/pharmacy_service.dart';
+import '../services/auth_service.dart';
 import '../widgets/status_chip.dart';
 
 class InventoryPage extends StatefulWidget {
@@ -11,51 +13,82 @@ class InventoryPage extends StatefulWidget {
 }
 
 class _InventoryPageState extends State<InventoryPage> {
-  // Fake stock. Later: GET /api/pharmacy/inventory/
-  final List<StockItem> _stock = [
-    StockItem(name: 'Paracetamol 500 mg', stock: 240, price: 25, expiry: '08/2027'),
-    StockItem(name: 'Amoxicillin 500 mg', stock: 12, price: 115, expiry: '03/2027'),
-    StockItem(name: 'Vitamin D3 2000 IU', stock: 58, price: 340, expiry: '01/2027'),
-  ];
-
-  Future<void> _addMedicine() async {
-    // The dialog returns a StockItem (or null if cancelled)
+  Future<void> _addMedicine(String uid) async {
     final item = await showDialog<StockItem>(
       context: context,
       builder: (_) => const _AddMedicineDialog(),
     );
-    if (item != null) {
-      setState(() => _stock.add(item));
-      // TODO: POST /api/pharmacy/inventory/
+    if (item == null) return;
+    try {
+      await PharmacyService.instance.addInventoryItem(
+        pharmacyUid: uid,
+        name: item.name,
+        stock: item.stock,
+        price: item.price,
+        expiry: item.expiry,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to add medicine: $e')),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final uid = AuthService.instance.currentUser?.uid;
+    if (uid == null) {
+      return const Center(child: Text('Sign in to manage inventory.'));
+    }
+
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
-        onPressed: _addMedicine,
+        onPressed: () => _addMedicine(uid),
         icon: const Icon(Icons.add),
         label: const Text('Add medicine'),
       ),
-      body: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
-        itemCount: _stock.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, i) => _stockCard(i),
+      body: StreamBuilder<List<Map<String, dynamic>>>(
+        stream: PharmacyService.instance.watchInventory(uid),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final items = snapshot.data ?? const [];
+          if (items.isEmpty) {
+            return const Center(
+              child: Text(
+                'No medicines in inventory yet.\nTap "Add medicine" to add stock.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textMuted),
+              ),
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, i) => _stockCard(uid, items[i]),
+          );
+        },
       ),
     );
   }
 
-  Widget _stockCard(int i) {
-    final s = _stock[i];
-    final low = s.stock < 20;
+  Widget _stockCard(String uid, Map<String, dynamic> data) {
+    final id = data['id'] as String;
+    final name = (data['name'] as String?) ?? 'Medicine';
+    final stock = (data['stock'] as num?)?.toInt() ?? 0;
+    final price = (data['price'] as num?)?.toDouble() ?? 0;
+    final expiry = (data['expiry'] as String?) ?? '-';
+    final low = stock < 20;
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
+        color: AppColors.white,
         border: Border.all(color: AppColors.outlineVariant),
         borderRadius: BorderRadius.circular(14),
       ),
@@ -65,9 +98,9 @@ class _InventoryPageState extends State<InventoryPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
                 Text(
-                  '₹${s.price.toStringAsFixed(0)} · Expiry ${s.expiry}',
+                  '₹${price.toStringAsFixed(0)} · Expiry $expiry',
                   style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
                 ),
               ],
@@ -75,14 +108,17 @@ class _InventoryPageState extends State<InventoryPage> {
           ),
           low
               ? StatusChip(
-                  label: '${s.stock} · Low',
+                  label: '$stock · Low',
                   color: AppColors.error,
-                  background: const Color(0xFFFDECEC),
+                  background: AppColors.errorBg,
                 )
-              : StatusChip.success('${s.stock} in stock'),
+              : StatusChip.success('$stock in stock'),
           IconButton(
             icon: const Icon(Icons.delete_outline),
-            onPressed: () => setState(() => _stock.removeAt(i)),
+            onPressed: () => PharmacyService.instance.deleteInventoryItem(
+              pharmacyUid: uid,
+              itemId: id,
+            ),
           ),
         ],
       ),

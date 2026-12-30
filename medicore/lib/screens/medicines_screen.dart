@@ -554,11 +554,7 @@ class _ResultsArea extends StatelessWidget {
       );
     }
 
-    final cols = width >= 920
-        ? 3
-        : width >= 540
-            ? 2
-            : 1;
+    final cols = width >= 920 ? 3 : 2;
     final compact = width < 540;
 
     return Column(

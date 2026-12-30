@@ -3,6 +3,7 @@ import '../models/order.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_footer.dart';
+import '../widgets/live_delivery_map.dart';
 import '../widgets/medicine_artwork.dart';
 
 /// Visual 5-step Order Tracking screen with live simulated stage progression.
@@ -110,7 +111,9 @@ class OrderTrackingScreen extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Status: ${order.currentStage.title} • ETA: ${order.estimatedDeliveryLabel}',
+                                      order.isCancelled
+                                          ? 'Status: Cancelled by Pharmacy'
+                                          : 'Status: ${order.currentStage.title} • ETA: ${order.estimatedDeliveryLabel}',
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w600,
@@ -119,7 +122,8 @@ class OrderTrackingScreen extends StatelessWidget {
                                     ),
                                   ],
                                 ),
-                                if (order.currentStage != OrderStage.delivered)
+                                if (!order.isCancelled &&
+                                    order.currentStage != OrderStage.delivered)
                                   FilledButton.icon(
                                     onPressed: () =>
                                         state.advanceOrderStage(order.id),
@@ -138,13 +142,23 @@ class OrderTrackingScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 20),
 
+                          if (order.isCancelled) ...[
+                            _buildCancelledCard(state, order),
+                            const SizedBox(height: 16),
+                          ] else ...[
+                            LiveDeliveryMapCard(order: order),
+                            const SizedBox(height: 16),
+                          ],
                           if (isDesktop)
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   flex: 6,
-                                  child: _buildTimelineCard(activeStep),
+                                  child: _buildTimelineCard(
+                                    activeStep,
+                                    order: order,
+                                  ),
                                 ),
                                 const SizedBox(width: 22),
                                 Expanded(
@@ -154,7 +168,7 @@ class OrderTrackingScreen extends StatelessWidget {
                               ],
                             )
                           else ...[
-                            _buildTimelineCard(activeStep),
+                            _buildTimelineCard(activeStep, order: order),
                             const SizedBox(height: 16),
                             _buildOrderDetailsColumn(state, order),
                           ],
@@ -172,7 +186,73 @@ class OrderTrackingScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildTimelineCard(int activeStep) {
+  Widget _buildCancelledCard(AppState state, CustomerOrder order) {
+    final reason = (order.declineReason ?? '').trim().isNotEmpty
+        ? order.declineReason!.trim()
+        : 'The pharmacy could not fulfill this order.';
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.35)),
+        boxShadow: AppColors.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.cancel_outlined,
+                  color: AppColors.error,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Order Cancelled',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primaryText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            reason,
+            style: const TextStyle(
+              fontSize: 13.5,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => state.reorderFromOrder(order),
+            icon: const Icon(Icons.replay_rounded, size: 18),
+            label: const Text('Reorder from Another Pharmacy'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimelineCard(int activeStep, {required CustomerOrder order}) {
+    final isCancelled = order.isCancelled;
+    final stepCount = isCancelled ? 2 : OrderStage.values.length;
+    final cancelReason = (order.declineReason ?? '').trim().isNotEmpty
+        ? order.declineReason!.trim()
+        : 'Cancelled by pharmacy.';
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -193,13 +273,18 @@ class OrderTrackingScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-          for (var i = 0; i < OrderStage.values.length; i++) ...[
+          for (var i = 0; i < stepCount; i++) ...[
             Builder(
               builder: (context) {
                 final stage = OrderStage.values[i];
-                final completed = i <= activeStep;
-                final current = i == activeStep;
-                final isLast = i == OrderStage.values.length - 1;
+                final isCancelledStep = isCancelled && i == 1;
+                final completed = isCancelled ? i == 0 : i <= activeStep;
+                final current = isCancelled ? i == 1 : i == activeStep;
+                final isLast = i == stepCount - 1;
+                final stepTitle =
+                    isCancelledStep ? 'Cancelled' : stage.title;
+                final stepSubtitle =
+                    isCancelledStep ? cancelReason : stage.subtitle;
 
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -210,24 +295,28 @@ class OrderTrackingScreen extends StatelessWidget {
                           width: 30,
                           height: 30,
                           decoration: BoxDecoration(
-                            color: completed
-                                ? (current
-                                    ? AppColors.primary
-                                    : AppColors.success)
-                                : AppColors.surface,
+                            color: isCancelledStep
+                                ? AppColors.error
+                                : completed
+                                    ? (current
+                                        ? AppColors.primary
+                                        : AppColors.success)
+                                    : AppColors.surface,
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: completed
+                              color: (completed || isCancelledStep)
                                   ? Colors.transparent
                                   : AppColors.outlineStrong,
                             ),
                           ),
                           child: Icon(
-                            completed
-                                ? Icons.check_rounded
-                                : Icons.circle_outlined,
+                            isCancelledStep
+                                ? Icons.close_rounded
+                                : completed
+                                    ? Icons.check_rounded
+                                    : Icons.circle_outlined,
                             size: 16,
-                            color: completed
+                            color: (completed || isCancelledStep)
                                 ? Colors.white
                                 : AppColors.secondaryText,
                           ),
@@ -236,9 +325,11 @@ class OrderTrackingScreen extends StatelessWidget {
                           Container(
                             width: 2.5,
                             height: 44,
-                            color: i < activeStep
-                                ? AppColors.success
-                                : AppColors.outline,
+                            color: isCancelled && i == 0
+                                ? AppColors.error
+                                : (!isCancelled && i < activeStep)
+                                    ? AppColors.success
+                                    : AppColors.outline,
                           ),
                       ],
                     ),
@@ -252,15 +343,17 @@ class OrderTrackingScreen extends StatelessWidget {
                             Row(
                               children: [
                                 Text(
-                                  '${i + 1}. ${stage.title}',
+                                  '${i + 1}. $stepTitle',
                                   style: TextStyle(
                                     fontSize: 14.5,
                                     fontWeight: current
                                         ? FontWeight.w800
                                         : FontWeight.w700,
-                                    color: completed
-                                        ? AppColors.primaryText
-                                        : AppColors.secondaryText,
+                                    color: isCancelledStep
+                                        ? AppColors.error
+                                        : completed
+                                            ? AppColors.primaryText
+                                            : AppColors.secondaryText,
                                   ),
                                 ),
                                 if (current) ...[
@@ -271,15 +364,19 @@ class OrderTrackingScreen extends StatelessWidget {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppColors.secondary,
+                                      color: isCancelledStep
+                                          ? AppColors.error.withValues(alpha: 0.12)
+                                          : AppColors.secondary,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
-                                    child: const Text(
-                                      'Current',
+                                    child: Text(
+                                      isCancelledStep ? 'Cancelled' : 'Current',
                                       style: TextStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.primary,
+                                        color: isCancelledStep
+                                            ? AppColors.error
+                                            : AppColors.primary,
                                       ),
                                     ),
                                   ),
@@ -288,10 +385,12 @@ class OrderTrackingScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              stage.subtitle,
-                              style: const TextStyle(
+                              stepSubtitle,
+                              style: TextStyle(
                                 fontSize: 12.5,
-                                color: AppColors.secondaryText,
+                                color: isCancelledStep
+                                    ? AppColors.error
+                                    : AppColors.secondaryText,
                               ),
                             ),
                           ],
@@ -309,8 +408,86 @@ class OrderTrackingScreen extends StatelessWidget {
   }
 
   Widget _buildOrderDetailsColumn(AppState state, CustomerOrder order) {
+    final showDeliveryOtp = !order.isCancelled &&
+        order.currentStage != OrderStage.delivered &&
+        (order.deliveryOtp ?? '').trim().isNotEmpty;
     return Column(
       children: [
+        if (showDeliveryOtp) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.secondary.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.35),
+              ),
+              boxShadow: AppColors.cardShadow,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.verified_user_rounded,
+                    color: AppColors.primary,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Delivery Handover OTP',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryText,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'Share this 4-digit OTP with the delivery partner when receiving your order.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    order.deliveryOtp!,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 3,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         // Pharmacy & Address Details
         Container(
           padding: const EdgeInsets.all(18),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
@@ -97,12 +98,94 @@ class AppState extends ChangeNotifier {
       );
       _syncFirebaseProfile(user);
       _listenToFirebaseOrders(user.uid);
+      _listenToFirebaseNotifications(user.uid);
+      _listenToFirebasePharmacies();
     } else {
       _isSignedIn = false;
     }
   }
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ordersSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _notifSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _pharmaciesSub;
+  final List<Pharmacy> _livePharmacies = [];
+
+  void _listenToFirebasePharmacies() {
+    _pharmaciesSub?.cancel();
+    _pharmaciesSub = FirebaseFirestore.instance
+        .collection('users')
+        .where('role', isEqualTo: 'pharmacy')
+        .where('approvalStatus', isEqualTo: 'approved')
+        .snapshots()
+        .listen((snap) {
+      final list = snap.docs.where((d) => d.data()['blocked'] != true).map((d) {
+        final data = d.data();
+        return Pharmacy(
+          id: d.id,
+          name: (data['name'] as String?)?.trim().isNotEmpty == true
+              ? (data['name'] as String).trim()
+              : 'Medi Core Pharmacy',
+          address: (data['address'] as String?)?.trim().isNotEmpty == true
+              ? (data['address'] as String).trim()
+              : 'Verified Partner Pharmacy',
+          distanceKm: 1.2,
+          rating: ((data['rating'] as num?) ?? 4.8).toDouble(),
+          reviewCount: (data['reviewCount'] as int?) ?? 120,
+          deliveryMinutesMin: 15,
+          deliveryMinutesMax: 25,
+          deliveryFee: 19,
+          freeDeliveryThreshold: 299,
+          isOpen: data['isStoreOpen'] != false,
+          openHours: data['isStoreOpen'] == false ? 'Currently Closed' : 'Open Now',
+          verified: true,
+          phone: (data['phone'] as String?) ?? '',
+          badgeColor: const Color(0xFF5E179B),
+          tagline: 'Verified Medi Core Partner Pharmacy',
+        );
+      }).toList();
+      _livePharmacies
+        ..clear()
+        ..addAll(list);
+      if (_livePharmacies.isNotEmpty &&
+          !_livePharmacies.any((p) => p.id == _selectedCartPharmacyId) &&
+          _selectedCartPharmacyId == 'careplus') {
+        _selectedCartPharmacyId = _livePharmacies.first.id;
+      }
+      notifyListeners();
+    });
+  }
+
+  void _listenToFirebaseNotifications(String uid) {
+    _notifSub?.cancel();
+    _notifSub = FirebaseFirestore.instance
+        .collection('notifications')
+        .where('recipientUid', isEqualTo: uid)
+        .snapshots()
+        .listen((snap) {
+      final liveNotifs = snap.docs.map((doc) {
+        final d = doc.data();
+        return AppNotification(
+          id: doc.id,
+          title: (d['title'] as String?) ?? 'Medi Core Update',
+          body: (d['body'] as String?) ?? '',
+          timeAgo: 'Live',
+          isRead: d['isRead'] == true,
+          category: (d['type'] as String?) ?? 'order',
+          relatedOrderId: d['orderId'] as String?,
+        );
+      }).toList();
+      if (liveNotifs.isNotEmpty) {
+        final liveIds = liveNotifs.map((n) => n.id).toSet();
+        final existing =
+            _notifications.where((n) => !liveIds.contains(n.id)).toList();
+        _notifications
+          ..clear()
+          ..addAll(liveNotifs)
+          ..addAll(existing);
+        notifyListeners();
+      }
+    });
+  }
 
   void _listenToFirebaseOrders(String uid) {
     _ordersSub?.cancel();
@@ -172,6 +255,13 @@ class AppState extends ChangeNotifier {
           (d['deliveryPartnerName'] as String?) ?? 'Unassigned',
       deliveryPartnerPhone:
           (d['deliveryPartnerPhone'] as String?) ?? '+91 98450 22190',
+      deliveryPartnerLat: (d['deliveryPartnerLat'] as num?)?.toDouble(),
+      deliveryPartnerLng: (d['deliveryPartnerLng'] as num?)?.toDouble(),
+      rxStatus: d['rxStatus'] as String?,
+      handoverOtp: d['handoverOtp'] as String?,
+      deliveryOtp: d['deliveryOtp'] as String?,
+      liveStatus: d['status'] as String?,
+      declineReason: d['declineReason'] as String?,
     );
   }
 
@@ -218,7 +308,16 @@ class AppState extends ChangeNotifier {
   AppSection get currentSection => currentRoute.section;
   bool get canPop => _routeStack.length > 1;
 
+  bool _hasSelectedMedicine = false;
+  bool get hasSelectedMedicine =>
+      _hasSelectedMedicine || _cartItems.isNotEmpty;
+
   void selectSection(AppSection section, {String? categoryId, String? pharmacyId}) {
+    if (section == AppSection.pharmacies && !hasSelectedMedicine) {
+      showToast('Select a medicine first before choosing a pharmacy.');
+      openMedicines(categoryId: categoryId);
+      return;
+    }
     if (categoryId != null) {
       _selectedCategoryId = categoryId;
     }
@@ -242,7 +341,12 @@ class AppState extends ChangeNotifier {
 
   void openPharmacyComparison({String? medicineId, String? pharmacyId}) {
     if (medicineId != null) {
+      _hasSelectedMedicine = true;
       _comparisonMedicineId = medicineId;
+    } else if (!hasSelectedMedicine) {
+      showToast('Select a medicine first before choosing a pharmacy.');
+      openMedicines();
+      return;
     }
     if (pharmacyId != null) {
       _focusedPharmacyId = pharmacyId;
@@ -258,6 +362,8 @@ class AppState extends ChangeNotifier {
   }
 
   void openMedicineDetails(String medicineId) {
+    _hasSelectedMedicine = true;
+    _comparisonMedicineId = medicineId;
     _recordRecentlyViewed(medicineId);
     _routeStack.add(
       AppRouteEntry(
@@ -354,7 +460,45 @@ class AppState extends ChangeNotifier {
 
   // Catalog accessors
   List<MedicineCategory> get categories => sampleCategories;
-  List<Pharmacy> get pharmacies => samplePharmacies;
+  List<Pharmacy> get pharmacies {
+    if (_livePharmacies.isEmpty) return samplePharmacies;
+    final liveNames =
+        _livePharmacies.map((p) => p.name.trim().toLowerCase()).toSet();
+    return [
+      ..._livePharmacies,
+      ...samplePharmacies
+          .where((p) => !liveNames.contains(p.name.trim().toLowerCase())),
+    ];
+  }
+
+  /// Looks up a pharmacy by ID across live Firebase pharmacies and sample fallbacks.
+  Pharmacy pharmacyById(String id) {
+    final pool = pharmacies;
+    return pool.firstWhere(
+      (p) => p.id == id,
+      orElse: () => pool.first,
+    );
+  }
+
+  /// Returns all offers for [medicine], including live Firebase-registered pharmacies.
+  List<PharmacyOffer> offersForMedicine(Medicine medicine) {
+    final existingIds = medicine.offers.map((o) => o.pharmacyId).toSet();
+    final baseOffer = medicine.bestOffer;
+    final liveOffers = _livePharmacies
+        .where((p) => !existingIds.contains(p.id) && p.isOpen)
+        .map(
+          (p) => PharmacyOffer(
+            pharmacyId: p.id,
+            price: baseOffer.price,
+            mrp: baseOffer.mrp,
+            inStock: true,
+            stockCount: baseOffer.stockCount,
+            deliveryMinutes: p.deliveryMinutesMin,
+          ),
+        )
+        .toList();
+    return [...liveOffers, ...medicine.offers];
+  }
   List<Medicine> get allMedicines => sampleMedicines;
 
   Medicine medicineById(String id) => sampleMedicines.firstWhere(
@@ -718,14 +862,9 @@ class AppState extends ChangeNotifier {
       return AddToCartResult.outOfStock;
     }
 
-    if (_cartItems.isNotEmpty && _selectedCartPharmacyId != targetPharmacyId) {
-      if (!replacePharmacyOnConflict) {
-        return AddToCartResult.pharmacyConflict;
-      }
-      _cartItems.clear();
+    if (_cartItems.isEmpty) {
+      _selectedCartPharmacyId = targetPharmacyId;
     }
-
-    _selectedCartPharmacyId = targetPharmacyId;
     final existingIdx = _cartItems.indexWhere(
       (item) => item.medicine.id == medicine.id,
     );
@@ -738,8 +877,7 @@ class AppState extends ChangeNotifier {
       _cartItems.add(CartItem(medicine: medicine, quantity: quantity.clamp(1, 20)));
     }
 
-    final pharmacyName = pharmacyById(targetPharmacyId).name;
-    showToast('Added ${medicine.name} from $pharmacyName');
+    showToast('Added ${medicine.name} to cart');
     notifyListeners();
     return AddToCartResult.added;
   }
@@ -864,6 +1002,7 @@ class AppState extends ChangeNotifier {
     final pharmacy = selectedCartPharmacy;
     final orderId =
         'MC-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    final deliveryOtp = (1000 + Random.secure().nextInt(9000)).toString();
     final itemsSnapshot = _cartItems
         .map(
           (c) => OrderLineItem(
@@ -902,6 +1041,7 @@ class AppState extends ChangeNotifier {
       currentStage: OrderStage.placed,
       attachedPrescriptionId: prescriptionId,
       deliveryPartnerName: 'Unassigned',
+      deliveryOtp: deliveryOtp,
     );
 
     final uid = AuthService.instance.currentUser?.uid;
@@ -941,6 +1081,17 @@ class AppState extends ChangeNotifier {
         'placedAtLabel': 'Just now',
         'estimatedDeliveryLabel': order.estimatedDeliveryLabel,
         'attachedPrescriptionId': prescriptionId,
+        'deliveryOtp': deliveryOtp,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      await FirebaseFirestore.instance.collection('notifications').add({
+        'recipientUid': pharmacy.id,
+        'title': 'New Order #$orderId',
+        'body': '$customerName placed an order of ₹${order.total.toStringAsFixed(0)}.',
+        'type': 'order',
+        'orderId': orderId,
+        'isRead': false,
         'createdAt': FieldValue.serverTimestamp(),
       });
     }
@@ -1020,6 +1171,18 @@ class AppState extends ChangeNotifier {
       _cartItems.add(CartItem(medicine: med, quantity: item.quantity));
     }
     showToast('Added ${order.items.length} items from #${order.id} to cart');
+    openCart();
+  }
+
+  void rescheduleOrderToPharmacy(CustomerOrder order, String newPharmacyId) {
+    _cartItems.clear();
+    _selectedCartPharmacyId = newPharmacyId;
+    for (final item in order.items) {
+      final med = medicineById(item.medicineId);
+      _cartItems.add(CartItem(medicine: med, quantity: item.quantity));
+    }
+    final target = pharmacyById(newPharmacyId);
+    showToast('Rescheduled #${order.id} items to ${target.name}');
     openCart();
   }
 
@@ -1113,6 +1276,8 @@ class AppState extends ChangeNotifier {
       );
       await _syncFirebaseProfile(user);
       _listenToFirebaseOrders(user.uid);
+      _listenToFirebaseNotifications(user.uid);
+      _listenToFirebasePharmacies();
     }
     _routeStack = [const AppRouteEntry(section: AppSection.home)];
     showToast('Welcome back, ${_userProfile.firstName}!');
@@ -1143,6 +1308,8 @@ class AppState extends ChangeNotifier {
     _routeStack = [const AppRouteEntry(section: AppSection.home)];
     if (user != null) {
       _listenToFirebaseOrders(user.uid);
+      _listenToFirebaseNotifications(user.uid);
+      _listenToFirebasePharmacies();
     }
     showToast('Account created! Welcome to Medi Core, ${_userProfile.firstName}.');
     notifyListeners();
@@ -1212,6 +1379,10 @@ class AppState extends ChangeNotifier {
   void logout() {
     _ordersSub?.cancel();
     _ordersSub = null;
+    _notifSub?.cancel();
+    _notifSub = null;
+    _pharmaciesSub?.cancel();
+    _pharmaciesSub = null;
     AuthService.instance.signOut();
     _isSignedIn = false;
     _routeStack = [const AppRouteEntry(section: AppSection.home)];
@@ -1222,6 +1393,8 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _ordersSub?.cancel();
+    _notifSub?.cancel();
+    _pharmaciesSub?.cancel();
     super.dispose();
   }
 

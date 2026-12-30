@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import '../data/sample_pharmacies.dart';
 import '../models/medicine.dart';
 import '../models/pharmacy.dart';
 import '../state/app_state.dart';
@@ -21,11 +20,12 @@ class PharmacyComparisonScreen extends StatelessWidget {
     final isDesktop = AppBreakpoints.isDesktop(width);
 
     final selectedMedicine = state.medicineById(state.comparisonMedicineId);
-    final sortedOffers = List<PharmacyOffer>.from(selectedMedicine.offers)
-      ..sort((a, b) {
-        if (a.inStock != b.inStock) return a.inStock ? -1 : 1;
-        return a.price.compareTo(b.price);
-      });
+    final sortedOffers =
+        List<PharmacyOffer>.from(state.offersForMedicine(selectedMedicine))
+          ..sort((a, b) {
+            if (a.inStock != b.inStock) return a.inStock ? -1 : 1;
+            return a.price.compareTo(b.price);
+          });
 
     final inStockOffers = sortedOffers.where((o) => o.inStock).toList();
     final bestPriceOffer = inStockOffers.isNotEmpty ? inStockOffers.first : null;
@@ -37,7 +37,7 @@ class PharmacyComparisonScreen extends StatelessWidget {
     }
 
     final focusedPharmacy = state.focusedPharmacyId != null
-        ? pharmacyById(state.focusedPharmacyId!)
+        ? state.pharmacyById(state.focusedPharmacyId!)
         : null;
 
     return SingleChildScrollView(
@@ -176,14 +176,14 @@ class PharmacyComparisonScreen extends StatelessWidget {
                                   color: AppColors.success,
                                   bg: AppColors.successContainer,
                                   label:
-                                      'Lowest Price: ${pharmacyById(bestPriceOffer.pharmacyId).name} — ₹${bestPriceOffer.price.toStringAsFixed(0)} (${pharmacyById(bestPriceOffer.pharmacyId).distanceLabel})',
+                                      'Lowest Price: ${state.pharmacyById(bestPriceOffer.pharmacyId).name} — ₹${bestPriceOffer.price.toStringAsFixed(0)} (${state.pharmacyById(bestPriceOffer.pharmacyId).distanceLabel})',
                                 ),
                                 _HighlightSummaryBadge(
                                   icon: Icons.bolt_rounded,
                                   color: AppColors.primary,
                                   bg: AppColors.secondary,
                                   label:
-                                      'Fastest Delivery: ${pharmacyById(fastestOffer.pharmacyId).name} — ${fastestOffer.deliveryMinutes} min',
+                                      'Fastest Delivery: ${state.pharmacyById(fastestOffer.pharmacyId).name} — ${fastestOffer.deliveryMinutes} min',
                                 ),
                               ],
                             ),
@@ -320,7 +320,7 @@ class _ComparisonOfferCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pharmacy = pharmacyById(offer.pharmacyId);
+    final pharmacy = AppStateScope.of(context).pharmacyById(offer.pharmacyId);
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 720;
 

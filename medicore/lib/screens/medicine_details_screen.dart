@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import '../data/sample_pharmacies.dart';
 import '../models/medicine.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
@@ -25,15 +24,19 @@ class _MedicineDetailsScreenState extends State<MedicineDetailsScreen> {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final medicine = state.medicineById(widget.medicineId);
-    final offers = List<PharmacyOffer>.from(medicine.offers)
+    final offers = List<PharmacyOffer>.from(state.offersForMedicine(medicine))
       ..sort((a, b) => a.price.compareTo(b.price));
 
+    final hasPickedPharmacy = _selectedPharmacyId != null;
     final selectedOffer = offers.firstWhere(
       (o) => o.pharmacyId == _selectedPharmacyId,
-      orElse: () => medicine.bestOffer,
+      orElse: () => offers.first,
     );
-    final selectedPharmacy = pharmacyById(selectedOffer.pharmacyId);
+    final selectedPharmacy = state.pharmacyById(selectedOffer.pharmacyId);
+    final selectedPharmacyLabel =
+        hasPickedPharmacy ? selectedPharmacy.name : 'Select a pharmacy below';
     final isWishlisted = state.isWishlisted(medicine.id);
+    final isInCart = state.cartItems.any((c) => c.medicine.id == medicine.id);
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = AppBreakpoints.isDesktop(width);
     final lineTotal = selectedOffer.price * _quantity;
@@ -182,7 +185,7 @@ class _MedicineDetailsScreenState extends State<MedicineDetailsScreen> {
                                         medicine: medicine,
                                         selectedOffer: selectedOffer,
                                         selectedPharmacyName:
-                                            selectedPharmacy.name,
+                                            selectedPharmacyLabel,
                                       ),
                                       const SizedBox(height: 16),
                                       _DesktopActionCard(
@@ -199,12 +202,19 @@ class _MedicineDetailsScreenState extends State<MedicineDetailsScreen> {
                                         },
                                         total: lineTotal,
                                         inStock: selectedOffer.inStock,
+                                        isInCart: isInCart,
                                         pharmacyName: selectedPharmacy.name,
                                         onAdd: () => handleAddToCartWithPrompt(
                                           context,
                                           medicine,
                                           pharmacyId: selectedOffer.pharmacyId,
                                           quantity: _quantity,
+                                        ),
+                                        onGoToCart: state.openCart,
+                                        onBuyNow: () => _buyNow(
+                                          context,
+                                          medicine,
+                                          selectedOffer,
                                         ),
                                       ),
                                       const SizedBox(height: 18),
@@ -220,7 +230,7 @@ class _MedicineDetailsScreenState extends State<MedicineDetailsScreen> {
                             _DetailsSummaryBlock(
                               medicine: medicine,
                               selectedOffer: selectedOffer,
-                              selectedPharmacyName: selectedPharmacy.name,
+                              selectedPharmacyName: selectedPharmacyLabel,
                             ),
                             const SizedBox(height: 16),
                             _AboutMedicineCard(medicine: medicine),
@@ -257,8 +267,9 @@ class _MedicineDetailsScreenState extends State<MedicineDetailsScreen> {
                             _PharmacyOfferRow(
                               offer: offers[i],
                               isBestPrice: i == 0 && offers[i].inStock,
-                              isSelected: offers[i].pharmacyId ==
-                                  selectedOffer.pharmacyId,
+                              isSelected: hasPickedPharmacy &&
+                                  offers[i].pharmacyId ==
+                                      selectedOffer.pharmacyId,
                               onSelect: () {
                                 setState(() {
                                   _selectedPharmacyId = offers[i].pharmacyId;
@@ -322,30 +333,66 @@ class _MedicineDetailsScreenState extends State<MedicineDetailsScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: selectedOffer.inStock
-                          ? () => handleAddToCartWithPrompt(
-                                context,
-                                medicine,
-                                pharmacyId: selectedOffer.pharmacyId,
-                                quantity: _quantity,
-                              )
-                          : null,
-                      child: Text(
-                        selectedOffer.inStock
-                            ? 'Add to Cart • ₹${lineTotal.toStringAsFixed(0)}'
-                            : 'Out of Stock',
+                  const SizedBox(width: 10),
+                  if (!selectedOffer.inStock)
+                    const Expanded(
+                      child: FilledButton(
+                        onPressed: null,
+                        child: Text('Out of Stock'),
+                      ),
+                    )
+                  else ...[
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: isInCart
+                            ? state.openCart
+                            : () => handleAddToCartWithPrompt(
+                                  context,
+                                  medicine,
+                                  pharmacyId: selectedOffer.pharmacyId,
+                                  quantity: _quantity,
+                                ),
+                        child: Text(
+                          isInCart ? 'Go to Cart' : 'Add to Cart',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () =>
+                            _buyNow(context, medicine, selectedOffer),
+                        child: Text(
+                          'Buy Now • ₹${lineTotal.toStringAsFixed(0)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
       ],
     );
+  }
+
+  Future<void> _buyNow(
+    BuildContext context,
+    Medicine medicine,
+    PharmacyOffer selectedOffer,
+  ) async {
+    final state = AppStateScope.of(context);
+    await handleAddToCartWithPrompt(
+      context,
+      medicine,
+      pharmacyId: selectedOffer.pharmacyId,
+      quantity: _quantity,
+    );
+    state.openCheckout();
   }
 }
 
@@ -527,8 +574,11 @@ class _DesktopActionCard extends StatelessWidget {
     required this.onIncrement,
     required this.total,
     required this.inStock,
+    required this.isInCart,
     required this.pharmacyName,
     required this.onAdd,
+    required this.onGoToCart,
+    required this.onBuyNow,
   });
 
   final int quantity;
@@ -536,8 +586,11 @@ class _DesktopActionCard extends StatelessWidget {
   final VoidCallback onIncrement;
   final double total;
   final bool inStock;
+  final bool isInCart;
   final String pharmacyName;
   final VoidCallback onAdd;
+  final VoidCallback onGoToCart;
+  final VoidCallback onBuyNow;
 
   @override
   Widget build(BuildContext context) {
@@ -579,18 +632,39 @@ class _DesktopActionCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: FilledButton.icon(
-              onPressed: inStock ? onAdd : null,
-              icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
-              label: Text(
-                inStock
-                    ? 'Add to Cart ($pharmacyName) • ₹${total.toStringAsFixed(0)}'
-                    : 'Currently Out of Stock',
+          const SizedBox(width: 12),
+          if (!inStock)
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: null,
+                icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                label: const Text('Currently Out of Stock'),
+              ),
+            )
+          else ...[
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: isInCart ? onGoToCart : onAdd,
+                icon: Icon(
+                  isInCart
+                      ? Icons.shopping_cart_checkout_rounded
+                      : Icons.add_shopping_cart_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  isInCart ? 'Go to Cart' : 'Add to Cart ($pharmacyName)',
+                ),
               ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: onBuyNow,
+                icon: const Icon(Icons.flash_on_rounded, size: 18),
+                label: Text('Buy Now • ₹${total.toStringAsFixed(0)}'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -710,7 +784,7 @@ class _PharmacyOfferRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pharmacy = pharmacyById(offer.pharmacyId);
+    final pharmacy = AppStateScope.of(context).pharmacyById(offer.pharmacyId);
 
     return Material(
       color: isSelected

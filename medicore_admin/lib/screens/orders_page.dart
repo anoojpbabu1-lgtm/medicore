@@ -24,6 +24,7 @@ class _OrdersPageState extends State<OrdersPage> {
     'All',
     'Placed',
     'Confirmed',
+    'Preparing',
     'Ready for Pickup',
     'Out for Delivery',
     'Delivered',
@@ -35,6 +36,7 @@ class _OrdersPageState extends State<OrdersPage> {
   int _stageIndexForStatus(String status) => switch (status) {
         'Placed' => 0,
         'Confirmed' => 1,
+        'Preparing' => 1,
         'Ready for Pickup' => 2,
         'Out for Delivery' => 3,
         'Delivered' => 4,
@@ -44,6 +46,7 @@ class _OrdersPageState extends State<OrdersPage> {
   String _etaForStatus(String status) => switch (status) {
         'Placed' => '20-25 mins',
         'Confirmed' => '18-22 mins',
+        'Preparing' => '16-20 mins',
         'Ready for Pickup' => '15-18 mins',
         'Out for Delivery' => '10 mins away',
         'Delivered' => 'Delivered just now',

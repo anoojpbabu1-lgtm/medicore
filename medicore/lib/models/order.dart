@@ -98,6 +98,13 @@ class CustomerOrder {
     this.attachedPrescriptionId,
     this.deliveryPartnerName = 'Rohan Mehta',
     this.deliveryPartnerPhone = '+91 98450 22190',
+    this.deliveryPartnerLat,
+    this.deliveryPartnerLng,
+    this.rxStatus,
+    this.handoverOtp,
+    this.deliveryOtp,
+    this.liveStatus,
+    this.declineReason,
   });
 
   final String id;
@@ -121,6 +128,18 @@ class CustomerOrder {
   final String? attachedPrescriptionId;
   final String deliveryPartnerName;
   final String deliveryPartnerPhone;
+  final double? deliveryPartnerLat;
+  final double? deliveryPartnerLng;
+  final String? rxStatus;
+  final String? handoverOtp;
+  final String? deliveryOtp;
+  final String? liveStatus;
+  final String? declineReason;
+
+  bool get isCancelled =>
+      (liveStatus ?? '').trim().toLowerCase() == 'cancelled' ||
+      estimatedDeliveryLabel.trim().toLowerCase() == 'cancelled' ||
+      paymentStatus.trim().toLowerCase() == 'refunded';
 
   int get totalItemCount =>
       items.fold<int>(0, (sum, item) => sum + item.quantity);
@@ -153,6 +172,13 @@ class CustomerOrder {
       attachedPrescriptionId: attachedPrescriptionId,
       deliveryPartnerName: deliveryPartnerName,
       deliveryPartnerPhone: deliveryPartnerPhone,
+      deliveryPartnerLat: deliveryPartnerLat,
+      deliveryPartnerLng: deliveryPartnerLng,
+      rxStatus: rxStatus,
+      handoverOtp: handoverOtp,
+      deliveryOtp: deliveryOtp,
+      liveStatus: liveStatus,
+      declineReason: declineReason,
     );
   }
 }

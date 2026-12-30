@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../core/app_colors.dart';
 import '../services/auth_service.dart';
+import 'pharmacy_shell.dart';
 
 class RegisterPharmacyScreen extends StatefulWidget {
   const RegisterPharmacyScreen({super.key});
@@ -54,24 +55,11 @@ class _RegisterPharmacyScreenState extends State<RegisterPharmacyScreen> {
         password: _password.text,
       );
       if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Registration Submitted'),
-          content: const Text(
-            'Your pharmacy account has been created and is pending admin approval. '
-            'You can sign in once an admin approves your licence.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const PharmacyShell()),
+        (_) => false,
       );
-      if (!mounted) return;
-      Navigator.pop(context);
     } on AuthException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);

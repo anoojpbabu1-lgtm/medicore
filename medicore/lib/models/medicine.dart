@@ -96,9 +96,24 @@ class Medicine {
     return sorted.first;
   }
 
+  static const Set<String> _sampleIds = {
+    'careplus',
+    'abc_medicals',
+    'medilife',
+    'city_pharmacy',
+    'apollo',
+    'healthcare_med',
+  };
+
   PharmacyOffer? offerForPharmacy(String pharmacyId) {
     for (final offer in offers) {
       if (offer.pharmacyId == pharmacyId) return offer;
+    }
+    // Live Firebase-registered pharmacies (UIDs) use the catalog's standard offer.
+    if (pharmacyId.isNotEmpty &&
+        !_sampleIds.contains(pharmacyId) &&
+        offers.isNotEmpty) {
+      return bestOffer;
     }
     return null;
   }

@@ -15,6 +15,7 @@ class DeliveryPartnersPage extends StatefulWidget {
 
 class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
   String _search = '';
+  bool _onlyOnline = false;
 
   Future<void> _decide(
     DocumentReference<Map<String, dynamic>> ref,
@@ -54,7 +55,7 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('users')
-          .where('role', isEqualTo: 'delivery')
+          .where('role', whereIn: ['delivery_partner', 'delivery'])
           .snapshots(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -70,7 +71,9 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
         }
 
         final docs = snapshot.data?.docs ?? [];
-        final active = docs
+        final onlineCount =
+            docs.where((d) => d.data()['isOnline'] == true).length;
+        final approvedCount = docs
             .where((d) => (d.data()['approvalStatus'] as String?) == 'approved')
             .length;
         final pending = docs
@@ -84,6 +87,7 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
             .toLowerCase();
         final filtered = docs.where((d) {
           final data = d.data();
+          if (_onlyOnline && data['isOnline'] != true) return false;
           final name = ((data['name'] as String?) ?? '').toLowerCase();
           final phone = ((data['phone'] as String?) ?? '').toLowerCase();
           final vehicle = ((data['vehicle'] as String?) ?? '').toLowerCase();
@@ -91,7 +95,12 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
               name.contains(q) ||
               phone.contains(q) ||
               vehicle.contains(q);
-        }).toList();
+        }).toList()
+          ..sort((a, b) {
+            final aOn = a.data()['isOnline'] == true ? 1 : 0;
+            final bOn = b.data()['isOnline'] == true ? 1 : 0;
+            return bOn.compareTo(aOn);
+          });
 
         return SingleChildScrollView(
           padding: EdgeInsets.all(isWide ? 24 : 16),
@@ -112,10 +121,11 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
                     icon: Icons.delivery_dining_rounded,
                   ),
                   AdminStatCard(
-                    label: 'Active Partners',
-                    value: '$active',
+                    label: 'Online Now',
+                    value: '$onlineCount',
+                    delta: '$approvedCount approved',
                     tinted: true,
-                    icon: Icons.verified_outlined,
+                    icon: Icons.circle,
                   ),
                   const AdminStatCard(
                     label: 'Currently Delivering',
@@ -137,15 +147,29 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(
-                      width: isWide ? 340 : double.infinity,
-                      child: TextField(
-                        onChanged: (v) => setState(() => _search = v),
-                        decoration: const InputDecoration(
-                          hintText: 'Search rider name, phone, or vehicle...',
-                          prefixIcon: Icon(Icons.search_rounded, size: 18),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: isWide ? 340 : double.infinity,
+                          child: TextField(
+                            onChanged: (v) => setState(() => _search = v),
+                            decoration: const InputDecoration(
+                              hintText: 'Search rider name, phone, or vehicle...',
+                              prefixIcon: Icon(Icons.search_rounded, size: 18),
+                            ),
+                          ),
                         ),
-                      ),
+                        FilterChip(
+                          label: Text('Online Only ($onlineCount)'),
+                          selected: _onlyOnline,
+                          onSelected: (v) => setState(() => _onlyOnline = v),
+                          selectedColor: AppColors.successBg,
+                          checkmarkColor: AppColors.success,
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 14),
                     if (filtered.isEmpty)
@@ -169,12 +193,12 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
                           ),
                           columns: const [
                             DataColumn(label: Text('Partner Name')),
+                            DataColumn(label: Text('Availability')),
                             DataColumn(label: Text('Phone')),
                             DataColumn(label: Text('Vehicle')),
-                            DataColumn(label: Text('Assigned')),
                             DataColumn(label: Text('Completed')),
                             DataColumn(label: Text('Rating')),
-                            DataColumn(label: Text('Status')),
+                            DataColumn(label: Text('Approval')),
                             DataColumn(label: Text('Actions')),
                           ],
                           rows: [
@@ -198,21 +222,61 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
     );
   }
 
+  Widget _availabilityChip(bool isOnline) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: isOnline ? AppColors.successBg : AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isOnline
+              ? AppColors.success.withValues(alpha: 0.35)
+              : AppColors.outlineVariant,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: isOnline ? AppColors.success : AppColors.textMuted,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            isOnline ? 'Online' : 'Offline',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: isOnline ? AppColors.success : AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   DataRow _buildRow(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data();
     final name = (d['name'] as String?) ?? 'Rider';
     final phone = (d['phone'] as String?) ?? '—';
     final vehicle = (d['vehicle'] as String?) ?? 'Two-Wheeler';
     final status = (d['approvalStatus'] as String?) ?? 'pending';
+    final isOnline = d['isOnline'] == true;
+    final completed = (d['completedDeliveries'] as num?)?.toInt() ?? 0;
+    final rating = (d['rating'] as num?)?.toDouble() ?? 5.0;
 
     return DataRow(
       cells: [
         DataCell(Text(name, style: const TextStyle(fontWeight: FontWeight.w700))),
+        DataCell(_availabilityChip(isOnline)),
         DataCell(Text(phone)),
         DataCell(Text(vehicle)),
-        const DataCell(Text('0')),
-        const DataCell(Text('0')),
-        const DataCell(Text('4.8 ★')),
+        DataCell(Text('$completed')),
+        DataCell(Text('${rating.toStringAsFixed(1)} ★')),
         DataCell(_statusChip(status)),
         DataCell(
           Row(
@@ -251,6 +315,7 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
     final phone = (d['phone'] as String?) ?? '—';
     final vehicle = (d['vehicle'] as String?) ?? 'Two-Wheeler';
     final status = (d['approvalStatus'] as String?) ?? 'pending';
+    final isOnline = d['isOnline'] == true;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -276,7 +341,19 @@ class _DeliveryPartnersPageState extends State<DeliveryPartnersPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _availabilityChip(isOnline),
+                  ],
+                ),
+                const SizedBox(height: 2),
                 Text(
                   '$vehicle · $phone',
                   style: const TextStyle(

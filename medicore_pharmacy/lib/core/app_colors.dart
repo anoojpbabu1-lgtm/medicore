@@ -1,18 +1,35 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+/// Shared Medi Core Partner Portal colour palette.
 class AppColors {
-  static const primary = Color(0xFF6A1B9A);   // deep purple
-  static const secondary = Color(0xFFF3E8FF); // light lavender
-  static const accent = Color(0xFF9C4DCC);
+  AppColors._();
 
-  static const surfaceLow = Color(0xFFFAF7FC);
-  static const outline = Color(0xFFCDC2D9);
-  static const outlineVariant = Color(0xFFEADFEA);
+  static const Color primary = Color(0xFF5E179B);
+  static const Color secondary = Color(0xFF7B2CBF);
+  static const Color lightPurple = Color(0xFFF2EBF9);
+  static const Color lightPurpleBorder = Color(0xFFE5D8F3);
+  static const Color background = Color(0xFFF7F5FA);
+  static const Color white = Color(0xFFFFFFFF);
 
-  static const success = Color(0xFF2E9D69);
-  static const warning = Color(0xFFF4A740);
-  static const error = Color(0xFFE6585B);
+  static const Color primaryText = Color(0xFF1F1C24);
+  static const Color secondaryText = Color(0xFF7A7385);
 
-  static const textDark = Color(0xFF1F1530);
-  static const textMuted = Color(0xFF6B607A);
+  static const Color success = Color(0xFF1E8E5A);
+  static const Color successBg = Color(0xFFE6F5ED);
+  static const Color warning = Color(0xFFB87314);
+  static const Color warningBg = Color(0xFFFDF3DF);
+  static const Color info = Color(0xFF3461B5);
+  static const Color infoBg = Color(0xFFEBF1FC);
+  static const Color error = Color(0xFFC93B3B);
+  static const Color errorBg = Color(0xFFFCEAEA);
+
+  static const Color border = Color(0xFFECE7F2);
+  static const Color outline = Color(0xFFD8CCE6);
+
+  // Backward-compatible aliases used by existing widgets.
+  static const Color accent = secondary;
+  static const Color surfaceLow = background;
+  static const Color outlineVariant = border;
+  static const Color textDark = primaryText;
+  static const Color textMuted = secondaryText;
 }
