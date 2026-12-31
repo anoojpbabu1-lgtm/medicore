@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/app_colors.dart';
 import '../../../screens/login_screen.dart';
 import '../../../services/auth_service.dart';
+import '../../../services/face_verification_service.dart';
+import '../../../widgets/live_camera_capture.dart';
 import '../../../shared/widgets/medi_card.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../models/delivery_models.dart';
@@ -169,6 +171,21 @@ class ProfilePage extends StatelessWidget {
           child: Column(
             children: [
               ListTile(
+                leading: const Icon(Icons.face_retouching_natural_rounded,
+                    color: AppColors.primary),
+                title: const Text(
+                  'Register / Update Face ID',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+                subtitle: const Text(
+                  'Required for ML face verification at pharmacy pickup',
+                  style: TextStyle(fontSize: 12, color: AppColors.secondaryText),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _registerFaceId(context),
+              ),
+              const Divider(height: 1),
+              ListTile(
                 leading: const Icon(Icons.settings_outlined,
                     color: AppColors.primary),
                 title: const Text(
@@ -220,6 +237,52 @@ class ProfilePage extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _registerFaceId(BuildContext context) async {
+    final bytes = await captureLiveSelfie(context);
+    if (bytes == null || !context.mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 16),
+            Expanded(child: Text('Extracting face embedding...')),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      final embedding = await FaceVerificationService.instance.extractEmbedding(
+        imageBytes: bytes,
+        filename: 'face_id.jpg',
+      );
+      await FaceVerificationService.instance.savePartnerEmbedding(
+        uid: profile.uid,
+        embedding: embedding,
+      );
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Face ID registered successfully for pickup verification!'),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Face registration failed: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   Widget _infoRow(String label, String value) => Padding(

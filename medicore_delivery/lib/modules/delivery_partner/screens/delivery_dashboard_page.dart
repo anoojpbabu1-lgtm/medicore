@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../core/app_colors.dart';
+import '../../../services/face_verification_service.dart';
+import '../../../widgets/live_camera_capture.dart';
 import '../../../shared/widgets/medi_card.dart';
 import '../../../shared/widgets/stat_tile.dart';
 import '../../../shared/widgets/status_badge.dart';
@@ -23,6 +25,111 @@ class DeliveryDashboardPage extends StatelessWidget {
     required this.onOpenOrderDetails,
     required this.onOpenDirections,
   });
+
+  Future<void> _handleOnlineToggle(BuildContext context, bool goOnline) async {
+    if (!goOnline) {
+      try {
+        await DeliveryService.instance.setOnlineStatus(profile.uid, false);
+      } catch (e) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update status: $e')),
+        );
+      }
+      return;
+    }
+
+    try {
+      final refEmbedding = await FaceVerificationService.instance
+          .fetchPartnerEmbedding(profile.uid);
+      if (refEmbedding == null) {
+        if (!context.mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Face ID Required'),
+            content: const Text(
+              'Please register your Face ID in Profile before going online.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  onNavigateTab(4);
+                },
+                child: const Text('Go to Profile'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+
+      if (!context.mounted) return;
+      final bytes = await captureLiveSelfie(context);
+      if (bytes == null || !context.mounted) return;
+
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const AlertDialog(
+          content: Row(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: 16),
+              Expanded(child: Text('Verifying your face...')),
+            ],
+          ),
+        ),
+      );
+
+      final result = await FaceVerificationService.instance.verifyFace(
+        imageBytes: bytes,
+        filename: 'selfie.jpg',
+        referenceEmbedding: refEmbedding,
+      );
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+
+      if (!result.verified) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${result.message} (Match: ${result.confidencePercent.toStringAsFixed(1)}%)',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      await DeliveryService.instance.setOnlineStatus(profile.uid, true);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Face verified (${result.confidencePercent.toStringAsFixed(1)}% match) — You are Online!',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      if (Navigator.of(context, rootNavigator: true).canPop()) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Verification failed: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
 
   String _todayLabel() {
     final now = DateTime.now();
@@ -196,18 +303,7 @@ class DeliveryDashboardPage extends StatelessWidget {
                 Switch.adaptive(
                   value: profile.isOnline,
                   activeTrackColor: AppColors.success,
-                  onChanged: (val) async {
-                    try {
-                      await DeliveryService.instance
-                          .setOnlineStatus(profile.uid, val);
-                    } catch (e) {
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text('Could not update status: $e')),
-                      );
-                    }
-                  },
+                  onChanged: (val) => _handleOnlineToggle(context, val),
                 ),
               ],
             ),

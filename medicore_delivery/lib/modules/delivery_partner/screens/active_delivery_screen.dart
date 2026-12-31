@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/app_colors.dart';
+import '../../../services/face_verification_service.dart';
+import '../../../widgets/live_camera_capture.dart';
 import '../../../shared/widgets/medi_card.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../models/delivery_models.dart';
@@ -74,6 +76,11 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
   Future<void> _advanceStage(DeliveryOrderRecord order) async {
     final nextKey = _nextStageKey(order);
     String? otpInput;
+
+    if (nextKey == 'picked_up') {
+      final verifiedFace = await _verifyFaceBeforePickup();
+      if (!verifiedFace || !mounted) return;
+    }
 
     if (nextKey == 'picked_up' &&
         order.handoverOtp != null &&
@@ -182,6 +189,127 @@ class _ActiveDeliveryScreenState extends State<ActiveDeliveryScreen> {
       );
     } finally {
       if (mounted) setState(() => _updating = false);
+    }
+  }
+
+  Future<bool> _verifyFaceBeforePickup() async {
+    final refEmbedding = await FaceVerificationService.instance
+        .fetchPartnerEmbedding(widget.profile.uid);
+    if (refEmbedding == null) {
+      if (!mounted) return false;
+      final proceedWithoutFace = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Face ID Not Registered'),
+          content: const Text(
+            'Register your Face ID in Profile to enable ML identity verification at pickup, or continue with Pickup OTP.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Continue with OTP'),
+            ),
+          ],
+        ),
+      );
+      return proceedWithoutFace == true;
+    }
+
+    if (!mounted) return false;
+    final takeSelfie = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Face Verification Required'),
+        content: const Text(
+          'Take a live selfie to verify your identity before picking up this order from the pharmacy.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.camera_alt_rounded, size: 18),
+            label: const Text('Open Camera'),
+          ),
+        ],
+      ),
+    );
+    if (takeSelfie != true) return false;
+
+    if (!mounted) return false;
+    final bytes = await captureLiveSelfie(context);
+    if (bytes == null || !mounted) return false;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 16),
+            Expanded(child: Text('Verifying face with ML model...')),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      final result = await FaceVerificationService.instance.verifyFace(
+        imageBytes: bytes,
+        filename: 'pickup_selfie.jpg',
+        referenceEmbedding: refEmbedding,
+      );
+      if (!mounted) return false;
+      Navigator.of(context, rootNavigator: true).pop();
+
+      if (!result.verified) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${result.message} (Match: ${result.confidencePercent.toStringAsFixed(1)}%)',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return false;
+      }
+
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(widget.orderId)
+          .update({
+        'pickupFaceVerified': true,
+        'pickupFaceConfidence': result.confidencePercent,
+        'pickupFaceVerifiedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Face verified (${result.confidencePercent.toStringAsFixed(1)}% match)!',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+      return true;
+    } catch (e) {
+      if (!mounted) return false;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Face verification error: $e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return false;
     }
   }
 
