@@ -1,6 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../core/app_colors.dart';
 import '../../../shared/widgets/medi_card.dart';
+import '../../../shared/widgets/rx_fullscreen_viewer.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../models/pharmacy_order_model.dart';
 import '../services/pharmacy_service.dart';
@@ -80,7 +82,12 @@ class _VerifyRxPageState extends State<VerifyRxPage> {
             'No prescriptions pending verification',
             style: TextStyle(fontSize: 12.5, color: AppColors.secondaryText),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+          _StandalonePrescriptionsSection(
+            pharmacyUid: widget.profile.uid,
+            buildImage: _buildRxImageWidget,
+          ),
+          const SizedBox(height: 16),
           MediCard(
             padding: const EdgeInsets.all(28),
             child: Column(
@@ -219,10 +226,10 @@ class _VerifyRxPageState extends State<VerifyRxPage> {
                       color: AppColors.background,
                       child: activeOrder.rxImageUrl != null &&
                               activeOrder.rxImageUrl!.isNotEmpty
-                          ? Image.network(
+                          ? _buildRxImageWidget(
                               activeOrder.rxImageUrl!,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => _rxPlaceholder(activeOrder),
+                              fallback: () => _rxPlaceholder(activeOrder),
                             )
                           : _rxPlaceholder(activeOrder),
                     ),
@@ -411,6 +418,11 @@ class _VerifyRxPageState extends State<VerifyRxPage> {
               ],
             ),
           ),
+        const SizedBox(height: 16),
+        _StandalonePrescriptionsSection(
+          pharmacyUid: widget.profile.uid,
+          buildImage: _buildRxImageWidget,
+        ),
       ],
     );
   }
@@ -446,6 +458,17 @@ class _VerifyRxPageState extends State<VerifyRxPage> {
   }
 
   void _inspectRxDialog(PharmacyOrderRecord order) {
+    final url = order.rxImageUrl;
+    if (url != null && url.isNotEmpty) {
+      openRxFullScreenViewer(
+        context,
+        title: 'Prescription · #${order.id}',
+        subtitle:
+            '${order.customerName} • ${order.rxDoctorName ?? 'Uploaded Rx'}',
+        imageUrl: url,
+      );
+      return;
+    }
     showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
@@ -474,17 +497,19 @@ class _VerifyRxPageState extends State<VerifyRxPage> {
               ),
               const SizedBox(height: 8),
               Container(
-                height: 320,
+                height: 420,
                 decoration: BoxDecoration(
                   color: AppColors.background,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: order.rxImageUrl != null && order.rxImageUrl!.isNotEmpty
                     ? InteractiveViewer(
-                        child: Image.network(
+                        minScale: 1.0,
+                        maxScale: 5.0,
+                        child: _buildRxImageWidget(
                           order.rxImageUrl!,
                           fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => _rxPlaceholder(order),
+                          fallback: () => _rxPlaceholder(order),
                         ),
                       )
                     : _rxPlaceholder(order),
@@ -495,6 +520,13 @@ class _VerifyRxPageState extends State<VerifyRxPage> {
       ),
     );
   }
+
+  Widget _buildRxImageWidget(
+    String url, {
+    BoxFit fit = BoxFit.cover,
+    required Widget Function() fallback,
+  }) =>
+      buildRxImageWidget(url, fit: fit, fallback: fallback);
 
   Future<void> _handleDecision(
     PharmacyOrderRecord order,
@@ -633,6 +665,201 @@ class _VerifyCheckRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _StandalonePrescriptionsSection extends StatelessWidget {
+  const _StandalonePrescriptionsSection({
+    required this.pharmacyUid,
+    required this.buildImage,
+  });
+
+  final String pharmacyUid;
+  final Widget Function(
+    String url, {
+    BoxFit fit,
+    required Widget Function() fallback,
+  }) buildImage;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('prescriptions')
+          .where('pharmacyId', isEqualTo: pharmacyUid)
+          .snapshots(),
+      builder: (context, snap) {
+        final docs = snap.data?.docs ?? const [];
+        if (docs.isEmpty) return const SizedBox.shrink();
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Direct Customer Prescriptions',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.primaryText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final doc in docs) ...[
+              Builder(
+                builder: (ctx) {
+                  final d = doc.data();
+                  final rxId = (d['id'] as String?) ?? doc.id;
+                  final customerName =
+                      (d['customerName'] as String?) ?? 'Customer';
+                  final doctorName =
+                      (d['doctorName'] as String?) ?? 'Doctor';
+                  final notes = (d['notes'] as String?) ?? '';
+                  final rxImageUrl = (d['rxImageUrl'] as String?) ?? '';
+                  final status = (d['status'] as String?) ?? 'pending';
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: MediCard(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '$rxId · $customerName',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryText,
+                                  ),
+                                ),
+                              ),
+                              if (status == 'approved')
+                                StatusBadge.success('Approved')
+                              else if (status == 'rejected')
+                                StatusBadge.error('Rejected')
+                              else
+                                StatusBadge.warning('Pending'),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Doctor: $doctorName${notes.isNotEmpty ? ' • $notes' : ''}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.secondaryText,
+                            ),
+                          ),
+                          if (rxImageUrl.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            GestureDetector(
+                              onTap: () => openRxFullScreenViewer(
+                                ctx,
+                                title: 'Prescription · $rxId',
+                                subtitle: '$customerName • $doctorName',
+                                imageUrl: rxImageUrl,
+                              ),
+                              child: Stack(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: SizedBox(
+                                      height: 180,
+                                      width: double.infinity,
+                                      child: buildImage(
+                                        rxImageUrl,
+                                        fit: BoxFit.cover,
+                                        fallback: () => const Center(
+                                          child: Text('Could not load Rx image'),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    right: 8,
+                                    bottom: 8,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primaryText
+                                            .withValues(alpha: 0.8),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.zoom_in_rounded,
+                                            size: 15,
+                                            color: AppColors.white,
+                                          ),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'Tap to Zoom',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.white,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (status == 'pending') ...[
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColors.error,
+                                      side: const BorderSide(
+                                        color: AppColors.error,
+                                      ),
+                                    ),
+                                    onPressed: () => doc.reference.update({
+                                      'status': 'rejected',
+                                      'reviewedAt':
+                                          FieldValue.serverTimestamp(),
+                                    }),
+                                    child: const Text('Reject'),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: ElevatedButton(
+                                    onPressed: () => doc.reference.update({
+                                      'status': 'approved',
+                                      'reviewedAt':
+                                          FieldValue.serverTimestamp(),
+                                    }),
+                                    child: const Text('Approve Rx'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

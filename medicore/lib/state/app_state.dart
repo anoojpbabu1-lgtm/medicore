@@ -928,13 +928,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  PrescriptionRecord submitPrescription({
+  Future<PrescriptionRecord> submitPrescription({
     required PrescriptionAttachment attachment,
     required String pharmacyId,
     required String customerNotes,
-  }) {
+  }) async {
     final pharmacy = pharmacyById(pharmacyId);
-    final newId = 'RX-${4100 + _prescriptions.length}';
+    final newId = 'RX-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    final resolvedNotes =
+        customerNotes.trim().isNotEmpty ? customerNotes.trim() : attachment.notes;
     final record = PrescriptionRecord(
       id: newId,
       attachment: PrescriptionAttachment(
@@ -945,9 +947,10 @@ class AppState extends ChangeNotifier {
         doctorName: attachment.doctorName,
         clinicName: attachment.clinicName,
         dateLabel: attachment.dateLabel,
-        notes: customerNotes.trim().isNotEmpty ? customerNotes.trim() : attachment.notes,
+        notes: resolvedNotes,
         suggestedMedicineIds: attachment.suggestedMedicineIds,
         previewAccentColor: attachment.previewAccentColor,
+        imageDataUrl: attachment.imageDataUrl,
       ),
       uploadedAt: 'Just now',
       status: PrescriptionStatus.pendingVerification,
@@ -956,6 +959,36 @@ class AppState extends ChangeNotifier {
     );
     _prescriptions.insert(0, record);
     _selectedPrescriptionIdForOrder = record.id;
+
+    final uid = AuthService.instance.currentUser?.uid;
+    if (uid != null) {
+      await FirebaseFirestore.instance.collection('prescriptions').doc(newId).set({
+        'id': newId,
+        'customerUid': uid,
+        'customerName': _userProfile.fullName,
+        'customerPhone': _userProfile.phone,
+        'pharmacyId': pharmacy.id,
+        'pharmacyName': pharmacy.name,
+        'fileName': attachment.fileName,
+        'fileType': attachment.fileType,
+        'doctorName': attachment.doctorName,
+        'notes': resolvedNotes,
+        'rxImageUrl': attachment.imageDataUrl,
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      await FirebaseFirestore.instance.collection('notifications').add({
+        'recipientUid': pharmacy.id,
+        'title': 'New Prescription $newId',
+        'body': '${_userProfile.fullName} sent ${attachment.fileName} for verification.',
+        'type': 'rx',
+        'rxId': newId,
+        'isRead': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+
     _notifications.insert(
       0,
       AppNotification(
@@ -1045,6 +1078,15 @@ class AppState extends ChangeNotifier {
     );
 
     final uid = AuthService.instance.currentUser?.uid;
+    PrescriptionRecord? attachedRx;
+    if (prescriptionId != null) {
+      for (final r in _prescriptions) {
+        if (r.id == prescriptionId) {
+          attachedRx = r;
+          break;
+        }
+      }
+    }
     if (uid != null) {
       await FirebaseFirestore.instance.collection('orders').doc(orderId).set({
         'id': orderId,
@@ -1081,6 +1123,11 @@ class AppState extends ChangeNotifier {
         'placedAtLabel': 'Just now',
         'estimatedDeliveryLabel': order.estimatedDeliveryLabel,
         'attachedPrescriptionId': prescriptionId,
+        if (attachedRx != null) ...{
+          'rxImageUrl': attachedRx.attachment.imageDataUrl,
+          'rxDoctorName': attachedRx.attachment.doctorName,
+          'rxStatus': 'pending',
+        },
         'deliveryOtp': deliveryOtp,
         'createdAt': FieldValue.serverTimestamp(),
       });

@@ -1,11 +1,12 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import '../data/sample_orders.dart';
 import '../models/prescription.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_footer.dart';
 import '../widgets/cart_helper.dart';
 import '../widgets/prescription_preview.dart';
+import '../widgets/rx_image_helper.dart';
 
 /// Dedicated Prescription Upload & History page.
 class PrescriptionScreen extends StatefulWidget {
@@ -28,206 +29,74 @@ class _PrescriptionScreenState extends State<PrescriptionScreen> {
     super.dispose();
   }
 
-  Future<void> _openSampleFilePicker() async {
-    final customNameCtrl = TextEditingController();
-    final customDoctorCtrl = TextEditingController(text: 'Dr. R. Kulkarni');
-    var customIsPdf = false;
-
-    final picked = await showDialog<PrescriptionAttachment>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('Select Prescription Image or PDF'),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Choose a sample prescription file from your device or enter custom file details for this frontend demo:',
-                    style: TextStyle(fontSize: 13, color: AppColors.secondaryText),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final file in availableSamplePrescriptionFiles)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: InkWell(
-                        onTap: () => Navigator.of(ctx).pop(file),
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.outline),
-                          ),
-                          child: Row(
-                            children: [
-                              PrescriptionPreviewCard(
-                                attachment: file,
-                                compact: true,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      file.fileName,
-                                      style: const TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.primaryText,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${file.doctorName} • ${file.fileSizeLabel}',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppColors.secondaryText,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      file.notes,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppColors.primary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Icon(
-                                Icons.chevron_right_rounded,
-                                color: AppColors.primary,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  const Divider(height: 24),
-                  const Text(
-                    'Or Attach Custom File',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryText,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: customNameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'File Name (e.g. my_prescription.pdf)',
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: customDoctorCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Doctor Name',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Image'),
-                        selected: !customIsPdf,
-                        onSelected: (_) =>
-                            setModalState(() => customIsPdf = false),
-                      ),
-                      const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: const Text('PDF'),
-                        selected: customIsPdf,
-                        onSelected: (_) =>
-                            setModalState(() => customIsPdf = true),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final rawName = customNameCtrl.text.trim();
-                final finalName = rawName.isEmpty
-                    ? (customIsPdf
-                        ? 'Patient_Rx_Upload.pdf'
-                        : 'Patient_Rx_Photo.jpg')
-                    : rawName;
-                Navigator.of(ctx).pop(
-                  PrescriptionAttachment(
-                    id: 'rx_custom_${DateTime.now().millisecondsSinceEpoch}',
-                    fileName: finalName,
-                    fileType: customIsPdf ? 'pdf' : 'image',
-                    fileSizeLabel: customIsPdf ? '540 KB' : '1.4 MB',
-                    doctorName: customDoctorCtrl.text.trim().isEmpty
-                        ? 'Dr. R. Kulkarni'
-                        : customDoctorCtrl.text.trim(),
-                    clinicName: 'Uploaded Digital Document',
-                    dateLabel: '13 Dec 2026',
-                    notes: 'Amoxicillin 500 mg + Paracetamol 500 mg',
-                    suggestedMedicineIds: const ['amoxicillin_500', 'paracetamol_500'],
-                    previewAccentColor: AppColors.accent,
-                  ),
-                );
-              },
-              child: const Text('Attach Custom File'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    customNameCtrl.dispose();
-    customDoctorCtrl.dispose();
-
-    if (picked != null && mounted) {
+  Future<void> _pickImageDirectly(ImageSource source) async {
+    try {
+      final pickedFile = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 84,
+        maxWidth: 1600,
+      );
+      if (pickedFile == null) return;
+      final bytes = await pickedFile.readAsBytes();
+      final kb = (bytes.lengthInBytes / 1024).ceil();
+      final sizeLabel =
+          kb >= 1024 ? '${(kb / 1024).toStringAsFixed(1)} MB' : '$kb KB';
+      final dataUrl = await encodePrescriptionImageDataUrl(bytes);
+      if (!mounted) return;
       setState(() {
-        _stagedAttachment = picked;
-        _notesCtrl.text = picked.notes;
+        _stagedAttachment = PrescriptionAttachment(
+          id: 'rx_upload_${DateTime.now().millisecondsSinceEpoch}',
+          fileName: pickedFile.name,
+          fileType: 'image',
+          fileSizeLabel: sizeLabel,
+          doctorName: 'Uploaded Rx',
+          clinicName: 'Uploaded Prescription Photo',
+          dateLabel: 'Today',
+          notes: _notesCtrl.text.trim().isNotEmpty
+              ? _notesCtrl.text.trim()
+              : 'Uploaded prescription for pharmacist verification',
+          suggestedMedicineIds: const [],
+          previewAccentColor: AppColors.primary,
+          imageDataUrl: dataUrl,
+        );
       });
+    } catch (e) {
+      if (!mounted) return;
+      AppStateScope.of(context).showToast(
+        'Could not pick prescription image: $e',
+        isError: true,
+      );
     }
   }
 
   Future<void> _submit() async {
     final state = AppStateScope.of(context);
     if (_stagedAttachment == null) {
-      state.showToast('Please select a prescription image or PDF first.', isError: true);
+      state.showToast('Please select or upload a prescription first.', isError: true);
       return;
     }
+    final targetPharmacyId =
+        state.pharmacies.any((p) => p.id == _selectedPharmacyId)
+            ? _selectedPharmacyId
+            : state.selectedCartPharmacyId;
     setState(() => _isSubmitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
-    if (!mounted) return;
-    state.submitPrescription(
-      attachment: _stagedAttachment!,
-      pharmacyId: _selectedPharmacyId,
-      customerNotes: _notesCtrl.text,
-    );
-    setState(() {
-      _stagedAttachment = null;
-      _notesCtrl.clear();
-      _isSubmitting = false;
-    });
+    try {
+      await state.submitPrescription(
+        attachment: _stagedAttachment!,
+        pharmacyId: targetPharmacyId,
+        customerNotes: _notesCtrl.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _stagedAttachment = null;
+        _notesCtrl.clear();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      state.showToast('Could not submit prescription: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
@@ -372,7 +241,7 @@ class _PrescriptionScreenState extends State<PrescriptionScreen> {
                 final highlighted =
                     _isDraggingHover || candidateData.isNotEmpty;
                 return InkWell(
-                  onTap: _openSampleFilePicker,
+                  onTap: () => _pickImageDirectly(ImageSource.gallery),
                   borderRadius: BorderRadius.circular(18),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
@@ -419,7 +288,7 @@ class _PrescriptionScreenState extends State<PrescriptionScreen> {
                         ),
                         const SizedBox(height: 4),
                         const Text(
-                          'Supports JPG, PNG images and PDF files up to 10 MB',
+                          'Supports JPG, PNG images up to 5 MB',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12,
@@ -427,10 +296,30 @@ class _PrescriptionScreenState extends State<PrescriptionScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        OutlinedButton.icon(
-                          onPressed: _openSampleFilePicker,
-                          icon: const Icon(Icons.folder_open_rounded, size: 18),
-                          label: const Text('Choose Image / PDF File'),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  _pickImageDirectly(ImageSource.gallery),
+                              icon: const Icon(
+                                Icons.upload_file_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Upload Photo'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () =>
+                                  _pickImageDirectly(ImageSource.camera),
+                              icon: const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Take Photo'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -472,7 +361,9 @@ class _PrescriptionScreenState extends State<PrescriptionScreen> {
 
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
-            initialValue: _selectedPharmacyId,
+            initialValue: state.pharmacies.any((p) => p.id == _selectedPharmacyId)
+                ? _selectedPharmacyId
+                : state.selectedCartPharmacyId,
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Preferred Pharmacy for Verification',

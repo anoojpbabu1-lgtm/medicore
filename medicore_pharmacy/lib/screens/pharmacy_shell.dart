@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/app_colors.dart';
 import '../modules/pharmacy/models/pharmacy_order_model.dart';
@@ -7,6 +8,7 @@ import '../modules/pharmacy/screens/preparing_orders_page.dart';
 import '../modules/pharmacy/screens/verify_rx_page.dart';
 import '../modules/pharmacy/services/pharmacy_service.dart';
 import '../services/auth_service.dart';
+import '../shared/widgets/rx_fullscreen_viewer.dart';
 import '../shared/widgets/status_badge.dart';
 import 'login_screen.dart';
 
@@ -23,6 +25,275 @@ class _PharmacyShellState extends State<PharmacyShell> {
   final Set<String> _knownOrderIds = <String>{};
   bool _initialOrdersLoaded = false;
   bool _showingNewOrderDialog = false;
+  final Set<String> _knownRxIds = <String>{};
+  bool _initialRxLoaded = false;
+  bool _showingNewRxDialog = false;
+
+  Widget _buildRxPreview(String url) => buildRxImageWidget(
+        url,
+        fit: BoxFit.cover,
+        fallback: () => const Center(
+          child: Icon(
+            Icons.broken_image_outlined,
+            color: AppColors.secondaryText,
+          ),
+        ),
+      );
+
+  void _checkForNewPrescriptions(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    if (!_initialRxLoaded) {
+      _knownRxIds.addAll(docs.map((d) => d.id));
+      _initialRxLoaded = true;
+      return;
+    }
+
+    final incoming = docs
+        .where((d) =>
+            (d.data()['status'] as String? ?? 'pending') == 'pending' &&
+            !_knownRxIds.contains(d.id))
+        .toList();
+    _knownRxIds.addAll(docs.map((d) => d.id));
+
+    if (incoming.isEmpty || _showingNewRxDialog) return;
+
+    final doc = incoming.first;
+    final d = doc.data();
+    final rxId = (d['id'] as String?) ?? doc.id;
+    final customerName = (d['customerName'] as String?) ?? 'Customer';
+    final doctorName = (d['doctorName'] as String?) ?? 'Doctor';
+    final notes = (d['notes'] as String?) ?? '';
+    final rxImageUrl = (d['rxImageUrl'] as String?) ?? '';
+
+    _showingNewRxDialog = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _showingNewRxDialog = false;
+        return;
+      }
+      showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => Dialog(
+          backgroundColor: AppColors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppColors.lightPurple,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.medical_information_rounded,
+                          color: AppColors.primary,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text(
+                          'New Prescription Received!',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primaryText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Prescription #$rxId',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text.rich(
+                    TextSpan(
+                      text: 'Customer: ',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.primaryText,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: customerName,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Doctor: $doctorName${notes.isNotEmpty ? ' • $notes' : ''}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
+                  if (rxImageUrl.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTap: () => openRxFullScreenViewer(
+                        ctx,
+                        title: 'Prescription · #$rxId',
+                        subtitle: '$customerName • $doctorName',
+                        imageUrl: rxImageUrl,
+                      ),
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              height: 180,
+                              width: double.infinity,
+                              child: _buildRxPreview(rxImageUrl),
+                            ),
+                          ),
+                          Positioned(
+                            right: 8,
+                            bottom: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryText
+                                    .withValues(alpha: 0.8),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.fullscreen_rounded,
+                                    size: 16,
+                                    color: AppColors.white,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Full Screen & Zoom',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () async {
+                            Navigator.of(ctx).pop();
+                            await doc.reference.update({
+                              'status': 'approved',
+                              'reviewedAt': FieldValue.serverTimestamp(),
+                            });
+                          },
+                          style: ButtonStyle(
+                            backgroundColor: WidgetStateProperty.resolveWith((states) {
+                              if (states.contains(WidgetState.pressed)) {
+                                return const Color(0xFF146640);
+                              }
+                              if (states.contains(WidgetState.hovered)) {
+                                return const Color(0xFF187A4D);
+                              }
+                              return AppColors.success;
+                            }),
+                            foregroundColor:
+                                const WidgetStatePropertyAll(AppColors.white),
+                            padding: const WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            shape: const WidgetStatePropertyAll(StadiumBorder()),
+                          ),
+                          child: const Text(
+                            'Approve Rx',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () async {
+                            Navigator.of(ctx).pop();
+                            await doc.reference.update({
+                              'status': 'rejected',
+                              'reviewedAt': FieldValue.serverTimestamp(),
+                            });
+                          },
+                          style: ButtonStyle(
+                            backgroundColor: WidgetStateProperty.resolveWith((states) {
+                              if (states.contains(WidgetState.pressed)) {
+                                return const Color(0xFF962828);
+                              }
+                              if (states.contains(WidgetState.hovered)) {
+                                return const Color(0xFFB33232);
+                              }
+                              return AppColors.error;
+                            }),
+                            foregroundColor:
+                                const WidgetStatePropertyAll(AppColors.white),
+                            padding: const WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            shape: const WidgetStatePropertyAll(StadiumBorder()),
+                          ),
+                          child: const Text(
+                            'Reject',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ).whenComplete(() {
+        _showingNewRxDialog = false;
+      });
+    });
+  }
 
   void _checkForNewOrders(List<PharmacyOrderRecord> orders) {
     if (!_initialOrdersLoaded) {
@@ -140,6 +411,64 @@ class _PharmacyShellState extends State<PharmacyShell> {
                       color: AppColors.secondaryText,
                     ),
                   ),
+                  if (newest.rxImageUrl != null && newest.rxImageUrl!.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onTap: () => openRxFullScreenViewer(
+                        ctx,
+                        title: 'Prescription · #${newest.id}',
+                        subtitle:
+                            '${newest.customerName} • ${newest.rxDoctorName ?? 'Uploaded Rx'}',
+                        imageUrl: newest.rxImageUrl!,
+                      ),
+                      child: Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              height: 150,
+                              width: double.infinity,
+                              child: _buildRxPreview(newest.rxImageUrl!),
+                            ),
+                          ),
+                          Positioned(
+                            right: 8,
+                            bottom: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryText
+                                    .withValues(alpha: 0.8),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.fullscreen_rounded,
+                                    size: 16,
+                                    color: AppColors.white,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Full Screen & Zoom',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   if (newest.needsRx) ...[
                     const SizedBox(height: 12),
                     Container(
@@ -541,6 +870,29 @@ class _PharmacyShellState extends State<PharmacyShell> {
             if (ordersSnap.hasData) {
               _checkForNewOrders(orders);
             }
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('prescriptions')
+                  .where('pharmacyId', isEqualTo: profile.uid)
+                  .snapshots(),
+              builder: (context, rxSnap) {
+                if (rxSnap.hasData) {
+                  _checkForNewPrescriptions(rxSnap.data!.docs);
+                }
+                return _buildShellScaffold(context, profile, orders);
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildShellScaffold(
+    BuildContext context,
+    PharmacyProfile profile,
+    List<PharmacyOrderRecord> orders,
+  ) {
 
             final pages = <Widget>[
               PharmacyDashboardPage(
@@ -605,9 +957,5 @@ class _PharmacyShellState extends State<PharmacyShell> {
                 ),
               ),
             );
-          },
-        );
-      },
-    );
   }
 }

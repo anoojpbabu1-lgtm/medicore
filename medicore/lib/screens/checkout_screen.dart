@@ -1,8 +1,11 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/order.dart';
+import '../models/prescription.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_footer.dart';
+import '../widgets/rx_image_helper.dart';
 import '../widgets/info_modals.dart';
 
 /// Simulated customer Checkout page with validation, delivery address,
@@ -197,6 +200,45 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
+  Future<void> _uploadRxForCheckout(
+    AppState state,
+    ImageSource source,
+  ) async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 84,
+        maxWidth: 1600,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final kb = (bytes.lengthInBytes / 1024).ceil();
+      final sizeLabel =
+          kb >= 1024 ? '${(kb / 1024).toStringAsFixed(1)} MB' : '$kb KB';
+      final dataUrl = await encodePrescriptionImageDataUrl(bytes);
+      await state.submitPrescription(
+        attachment: PrescriptionAttachment(
+          id: 'rx_checkout_${DateTime.now().millisecondsSinceEpoch}',
+          fileName: picked.name,
+          fileType: 'image',
+          fileSizeLabel: sizeLabel,
+          doctorName: 'Uploaded at Checkout',
+          clinicName: 'Uploaded Prescription Photo',
+          dateLabel: 'Today',
+          notes: 'Attached during checkout',
+          suggestedMedicineIds: const [],
+          previewAccentColor: AppColors.primary,
+          imageDataUrl: dataUrl,
+        ),
+        pharmacyId: state.selectedCartPharmacyId,
+        customerNotes: 'Attached while ordering medicine',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      state.showToast('Could not upload prescription: $e', isError: true);
+    }
+  }
+
   Widget _buildFormsColumn(
     BuildContext context,
     AppState state,
@@ -332,6 +374,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                   ],
                   onChanged: state.selectPrescriptionForOrder,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _uploadRxForCheckout(state, ImageSource.gallery),
+                        icon: const Icon(Icons.upload_file_rounded, size: 17),
+                        label: const Text('Upload Rx Photo'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _uploadRxForCheckout(state, ImageSource.camera),
+                        icon: const Icon(Icons.camera_alt_rounded, size: 17),
+                        label: const Text('Take Rx Photo'),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ],

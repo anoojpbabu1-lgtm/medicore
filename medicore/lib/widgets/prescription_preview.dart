@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import '../models/prescription.dart';
 import '../theme/app_colors.dart';
@@ -123,6 +124,19 @@ class PrescriptionPreviewCard extends StatelessWidget {
           const SizedBox(height: 12),
           const Divider(),
           const SizedBox(height: 10),
+          if (attachment.imageDataUrl != null &&
+              attachment.imageDataUrl!.startsWith('data:image')) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(
+                base64Decode(attachment.imageDataUrl!.split(',').last),
+                height: 160,
+                width: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

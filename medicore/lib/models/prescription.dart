@@ -28,6 +28,7 @@ class PrescriptionAttachment {
     required this.notes,
     required this.suggestedMedicineIds,
     required this.previewAccentColor,
+    this.imageDataUrl,
   });
 
   final String id;
@@ -40,6 +41,7 @@ class PrescriptionAttachment {
   final String notes;
   final List<String> suggestedMedicineIds;
   final Color previewAccentColor;
+  final String? imageDataUrl;
 
   bool get isPdf => fileType.toLowerCase() == 'pdf';
 }
